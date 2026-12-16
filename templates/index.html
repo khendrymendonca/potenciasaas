@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Potência Express — Gestão de Corridas</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">PE</div>
+        <div>
+          <h1>Potência Express</h1>
+          <span>Gestão de Corridas</span>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-tab="corridas">Corridas</button>
+        <button class="nav-item" data-tab="devedores">
+          Pendências / Devedores
+          <span class="badge-pill" id="nav-pending-badge">0</span>
+        </button>
+        <button class="nav-item" data-tab="motoboys">Motoboys</button>
+        <button class="nav-item" data-tab="acerto">Pagamento Motoboys</button>
+        <button class="nav-item" data-tab="relatorio">Relatório Cliente</button>
+        <button class="nav-item" data-tab="nomenclatura">Ajustes em Massa</button>
+        <button class="nav-item" data-tab="formas">Formas de Pagamento</button>
+        <button class="nav-item" data-tab="config">Google Sheets & Importação</button>
+      </nav>
+
+      <div class="storage-status" id="storage-status-box">
+        <div class="status-dot local" id="status-dot"></div>
+        <div>
+          <strong id="status-mode-label">Modo Local (Demo)</strong>
+          <small id="status-mode-sub">SQLite local ativo</small>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <!-- TAB: CORRIDAS -->
+      <section class="tab-panel active" id="tab-corridas">
+        <header class="page-header">
+          <div>
+            <h2>Gestão de Corridas</h2>
+            <p class="subtitle">Controle diário de entregas, repasse 75%/25% e baixas de pagamento</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary" onclick="syncNow()">Sincronizar</button>
+            <button class="btn btn-primary" onclick="openRideModal()">+ Nova Corrida</button>
+          </div>
+        </header>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Corridas Filtradas</span>
+            <strong class="kpi-value" id="kpi-count">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Valor Bruto</span>
+            <strong class="kpi-value" id="kpi-total">R$ 0,00</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Repasse Motoboys (75%)</span>
+            <strong class="kpi-value" id="kpi-motoboy">R$ 0,00</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Empresa / Potência (25%)</span>
+            <strong class="kpi-value" id="kpi-empresa">R$ 0,00</strong>
+          </div>
+          <div class="kpi-card kpi-warning">
+            <span class="kpi-label">Em Aberto (Pendentes)</span>
+            <strong class="kpi-value" id="kpi-pendente">R$ 0,00</strong>
+            <small id="kpi-pendente-qtd">0 corridas</small>
+          </div>
+        </div>
+
+        <div class="card filters-card">
+          <div class="filters-grid">
+            <div class="field">
+              <label>Data Início</label>
+              <input type="date" id="f-data-inicio" />
+            </div>
+            <div class="field">
+              <label>Data Fim</label>
+              <input type="date" id="f-data-fim" />
+            </div>
+            <div class="field">
+              <label>Status</label>
+              <select id="f-status">
+                <option value="Todos">Todos</option>
+                <option value="Pendente">Pendente</option>
+                <option value="Pago">Pago</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Motoboy</label>
+              <select id="f-motoboy"><option value="">Todos</option></select>
+            </div>
+            <div class="field">
+              <label>Forma Pgto</label>
+              <select id="f-forma"><option value="">Todas</option></select>
+            </div>
+            <div class="field field-grow">
+              <label>Buscar (Origem, Destino, Cliente)</label>
+              <input type="text" id="f-busca" placeholder="Ex: AVELINO, CENTRO, JULIA..." />
+            </div>
+          </div>
+          <div class="filters-actions">
+            <button class="btn btn-primary btn-sm" onclick="loadRides(1)">Filtrar</button>
+            <button class="btn btn-ghost btn-sm" onclick="clearFilters()">Limpar Filtros</button>
+          </div>
+        </div>
+
+        <div class="card" id="bulk-bar" style="display:none; padding: 14px 18px; border-color: rgba(0, 113, 227, 0.25); background: rgba(239, 246, 255, 0.88);">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <strong id="bulk-count-label">0 corrida(s) selecionada(s)</strong>
+            <div class="btn-row">
+              <button class="btn btn-success btn-sm" onclick="openBulkBaixa()">Dar Baixa em Massa</button>
+              <button class="btn btn-primary btn-sm" onclick="openModal('modal-bulk-edit')">Alterar Campo em Massa</button>
+              <button class="btn btn-danger btn-sm" onclick="bulkDeleteRides()">Excluir Selecionadas</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><input type="checkbox" id="rides-check-all" onchange="toggleAllRides(this.checked)" /></th>
+                  <th>Data</th>
+                  <th>Cliente</th>
+                  <th>Rota (Origem → Destino)</th>
+                  <th>Motoboy</th>
+                  <th>Valor / Repasse</th>
+                  <th>Pagamento / Baixa</th>
+                  <th>Status</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="rides-tbody"></tbody>
+            </table>
+          </div>
+          <div class="pagination" id="rides-pagination"></div>
+        </div>
+      </section>
+
+      <!-- TAB: DEVEDORES -->
+      <section class="tab-panel" id="tab-devedores">
+        <header class="page-header">
+          <div>
+            <h2>Pendências &amp; Devedores</h2>
+            <p class="subtitle">Clientes e origens com corridas pendentes de pagamento</p>
+          </div>
+          <div class="header-actions">
+            <input type="text" id="debtor-search" class="search-inline" placeholder="Buscar devedor..." oninput="loadDebtors()" />
+          </div>
+        </header>
+
+        <div class="kpi-grid kpi-grid-2">
+          <div class="kpi-card kpi-warning">
+            <span class="kpi-label">Total a Receber</span>
+            <strong class="kpi-value" id="deb-total">R$ 0,00</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Devedores com Pendência</span>
+            <strong class="kpi-value" id="deb-count">0</strong>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Cliente / Origem Devedora</th>
+                  <th>Qtd. Corridas</th>
+                  <th>Mais Antiga</th>
+                  <th>Dias em Atraso</th>
+                  <th>Valor Total Devido</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="debtors-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: MOTOBOYS -->
+      <section class="tab-panel" id="tab-motoboys">
+        <header class="page-header">
+          <div>
+            <h2>Motoboys &amp; Produtividade</h2>
+            <p class="subtitle">Cadastre motoboys e acompanhe quantas corridas cada um realizou</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-primary" onclick="openMotoboyModal()">+ Cadastrar Motoboy</button>
+          </div>
+        </header>
+
+        <div class="card filters-card">
+          <div class="filters-grid">
+            <div class="field">
+              <label>Período Início</label>
+              <input type="date" id="mb-data-inicio" />
+            </div>
+            <div class="field">
+              <label>Período Fim</label>
+              <input type="date" id="mb-data-fim" />
+            </div>
+            <div class="field" style="align-self: end;">
+              <button class="btn btn-primary btn-sm" onclick="loadMotoboys()">Atualizar Ranking</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Motoboy</th>
+                  <th>Telefone</th>
+                  <th>%</th>
+                  <th>Corridas</th>
+                  <th>Bruto</th>
+                  <th>Repasse</th>
+                  <th>Empresa</th>
+                  <th>Pend.</th>
+                  <th>Status</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="motoboys-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: PAGAMENTO MOTOBOYS (ACERTO) -->
+      <section class="tab-panel" id="tab-acerto">
+        <header class="page-header">
+          <div>
+            <h2>Pagamento de Motoboys (Acerto)</h2>
+            <p class="subtitle">Veja quanto pagar a cada motoboy por período e por quais corridas</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary btn-sm" onclick="setAcertoPreset('hoje')">Hoje</button>
+            <button class="btn btn-secondary btn-sm" onclick="setAcertoPreset('ontem')">Ontem</button>
+            <button class="btn btn-secondary btn-sm" onclick="setAcertoPreset('7dias')">7 Dias</button>
+            <button class="btn btn-secondary btn-sm" onclick="setAcertoPreset('mes')">Este Mês</button>
+            <button class="btn btn-ghost btn-sm" onclick="setAcertoPreset('tudo')">Tudo</button>
+          </div>
+        </header>
+
+        <div class="kpi-grid">
+          <div class="kpi-card kpi-warning">
+            <span class="kpi-label">Total a Pagar (Pendente)</span>
+            <strong class="kpi-value" id="ac-total-pagar">R$ 0,00</strong>
+            <small id="ac-qtd-motoboys">0 motoboys</small>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Total Já Pago no Período</span>
+            <strong class="kpi-value" id="ac-total-pago">R$ 0,00</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Corridas no Período</span>
+            <strong class="kpi-value" id="ac-qtd-corridas">0</strong>
+          </div>
+        </div>
+
+        <div class="card filters-card">
+          <div class="filters-grid">
+            <div class="field">
+              <label>Data Início</label>
+              <input type="date" id="ac-data-inicio" />
+            </div>
+            <div class="field">
+              <label>Data Fim</label>
+              <input type="date" id="ac-data-fim" />
+            </div>
+            <div class="field">
+              <label>Status do Repasse</label>
+              <select id="ac-repasse-status">
+                <option value="Pendente">A Pagar (Pendente)</option>
+                <option value="Pago">Já Pago</option>
+                <option value="Todos">Todos</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Motoboy</label>
+              <select id="ac-motoboy"><option value="">Todos</option></select>
+            </div>
+            <div class="field" style="align-self: end;">
+              <button class="btn btn-primary btn-sm" onclick="loadAcerto()">Calcular Acerto</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Motoboy</th>
+                  <th>Qtd.</th>
+                  <th>Pend.</th>
+                  <th>Bruto</th>
+                  <th>Créditos (75%)</th>
+                  <th>Abat. (25%)</th>
+                  <th>Líquido a Pagar</th>
+                  <th>Já Pago</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="acerto-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: RELATÓRIO CLIENTE -->
+      <section class="tab-panel" id="tab-relatorio">
+        <header class="page-header no-print">
+          <div>
+            <h2>Relatório de Corridas p/ Cliente</h2>
+            <p class="subtitle">Gere e envie o extrato com destinatário e valor (ex.: Banca do Zé → Carlos)</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary" onclick="copyRelatorioWhatsApp()">Copiar p/ WhatsApp</button>
+            <button class="btn btn-primary" onclick="window.print()">Imprimir / PDF</button>
+          </div>
+        </header>
+
+        <div class="card filters-card no-print">
+          <div class="filters-grid">
+            <div class="field field-grow">
+              <label>Cliente / Origem</label>
+              <input type="text" id="rel-cliente" list="rel-clientes-list" placeholder="Ex: BANCA DO ZE, AVELINO..." />
+              <datalist id="rel-clientes-list"></datalist>
+            </div>
+            <div class="field">
+              <label>Data Início</label>
+              <input type="date" id="rel-data-inicio" />
+            </div>
+            <div class="field">
+              <label>Data Fim</label>
+              <input type="date" id="rel-data-fim" />
+            </div>
+            <div class="field">
+              <label>Status</label>
+              <select id="rel-status">
+                <option value="Todos">Todos</option>
+                <option value="Pendente">Pendente</option>
+                <option value="Pago">Pago</option>
+              </select>
+            </div>
+            <div class="field" style="align-self: end;">
+              <button class="btn btn-primary btn-sm" onclick="loadRelatorioCliente()">Gerar Relatório</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="print-header">
+          <h3 id="rel-print-title">Relatório de Corridas — Potência Express</h3>
+          <p id="rel-print-sub" class="subtitle"></p>
+        </div>
+
+        <div class="kpi-grid kpi-grid-2">
+          <div class="kpi-card">
+            <span class="kpi-label">Corridas no Relatório</span>
+            <strong class="kpi-value" id="rel-qtd">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Valor Total</span>
+            <strong class="kpi-value" id="rel-total">R$ 0,00</strong>
+            <small id="rel-pendente-info" class="text-warning"></small>
+          </div>
+        </div>
+
+        <div class="card" id="bulk-bar" style="display:none; padding: 14px 18px; border-color: rgba(0, 113, 227, 0.25); background: rgba(239, 246, 255, 0.88);">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <strong id="bulk-count-label">0 corrida(s) selecionada(s)</strong>
+            <div class="btn-row">
+              <button class="btn btn-success btn-sm" onclick="openBulkBaixa()">Dar Baixa em Massa</button>
+              <button class="btn btn-primary btn-sm" onclick="openModal('modal-bulk-edit')">Alterar Campo em Massa</button>
+              <button class="btn btn-danger btn-sm" onclick="bulkDeleteRides()">Excluir Selecionadas</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><input type="checkbox" id="rides-check-all" onchange="toggleAllRides(this.checked)" /></th>
+                  <th>Data</th>
+                  <th>Origem → Destino</th>
+                  <th>Destinatário</th>
+                  <th>Valor</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="relatorio-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: AJUSTES EM MASSA (NOMENCLATURA) -->
+      <section class="tab-panel" id="tab-nomenclatura">
+        <header class="page-header">
+          <div>
+            <h2>Ajustes de Nomenclatura em Massa</h2>
+            <p class="subtitle">Padronize nomes repetidos ou com grafias diferentes em toda a base (ex.: BANCA DO ZE → BANCA DO ZÉ)</p>
+          </div>
+        </header>
+
+        <div class="card filters-card">
+          <div class="filters-grid">
+            <div class="field">
+              <label>Campo para Padronizar</label>
+              <select id="nom-campo" onchange="loadNomenclatura()">
+                <option value="cliente">Cliente (Pagador)</option>
+                <option value="origem">Origem</option>
+                <option value="destinatario">Destinatário</option>
+                <option value="destino">Destino</option>
+                <option value="motoboy">Motoboy</option>
+                <option value="forma_pagamento">Forma de Pagamento</option>
+                <option value="forma_baixa">Forma de Baixa</option>
+              </select>
+            </div>
+            <div class="field field-grow">
+              <label>Filtrar Nomes</label>
+              <input type="text" id="nom-busca" placeholder="Ex: BANCA, AVELINO, JOSE..." oninput="loadNomenclatura()" />
+            </div>
+            <div class="field field-grow">
+              <label>Novo Nome Padronizado *</label>
+              <input type="text" id="nom-novo" placeholder="Ex: BANCA DO ZÉ" />
+            </div>
+            <div class="field" style="align-self: end;">
+              <button class="btn btn-primary btn-sm" onclick="renameSelectedNomenclatura()">Unificar / Renomear Selecionados</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-wrap" style="max-height: 480px; overflow-y: auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:40px;"><input type="checkbox" id="nom-check-all" onchange="toggleAllNomenclatura(this.checked)" /></th>
+                  <th>Valor Atual na Base</th>
+                  <th>Qtd. de Corridas</th>
+                </tr>
+              </thead>
+              <tbody id="nomenclatura-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: FORMAS DE PAGAMENTO -->
+      <section class="tab-panel" id="tab-formas">
+        <header class="page-header">
+          <div>
+            <h2>Formas de Pagamento</h2>
+            <p class="subtitle">Gerencie as opções de pagamento e defina quais geram pendência automática</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-primary" onclick="openFormaModal()">+ Nova Forma de Pagamento</button>
+          </div>
+        </header>
+
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nome</th>
+                  <th>Gera Pendência (Fiado)?</th>
+                  <th>Abate do Fechamento?</th>
+                  <th>Ativo</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="formas-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: CONFIGURAÇÃO GOOGLE SHEETS & IMPORTAÇÃO -->
+      <section class="tab-panel" id="tab-config">
+        <header class="page-header">
+          <div>
+            <h2>Google Sheets &amp; Importação da Aba Base</h2>
+            <p class="subtitle">Conecte sua planilha do Google Sheets como banco de dados e importe os dados de 2026</p>
+          </div>
+        </header>
+
+        <div class="config-grid">
+          <div class="card">
+            <h3>1. Conexão com Google Sheets</h3>
+            <p class="help-text">
+              Crie uma planilha no Google Sheets, compartilhe-a (como <strong>Editor</strong>) com o e-mail da sua
+              <strong>Conta de Serviço</strong> (<code>client_email</code> dentro do JSON), cole o JSON e o ID da planilha abaixo.
+            </p>
+            <div class="form-stack">
+              <div class="field">
+                <label>Modo de Armazenamento</label>
+                <select id="cfg-mode">
+                  <option value="local">Modo Local (SQLite Demonstração)</option>
+                  <option value="sheets">Google Sheets (Banco de Dados na Nuvem)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>ID da Planilha Google Sheets (trecho após /d/ na URL)</label>
+                <input type="text" id="cfg-sheet-id" placeholder="Ex: 1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms" />
+              </div>
+              <div class="field">
+                <label>Conteúdo do credentials.json (Conta de Serviço)</label>
+                <textarea id="cfg-credentials" rows="5" placeholder='Cole aqui o conteúdo do arquivo credentials.json (opcional se já salvo)'></textarea>
+                <small id="cfg-cred-status"></small>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-secondary" onclick="saveSettings()">Salvar Configurações</button>
+                <button class="btn btn-primary" onclick="initSheets()">Conectar e Criar Abas no Sheets</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>2. Importar Aba "Base" do Excel</h3>
+            <p class="help-text">
+              Importa os registros válidos da aba <code>Base</code> (limpa espaços extras, ignora linhas vazias/1900,
+              normaliza formas de pagamento, marca <code>FIADO</code> como <strong>Pendente</strong> e cadastra motoboys automaticamente).
+            </p>
+            <div class="form-stack">
+              <div class="field">
+                <label>Caminho do arquivo Excel (.xlsx)</label>
+                <input type="text" id="cfg-excel-path" />
+              </div>
+              <div class="field checkbox-field">
+                <label>
+                  <input type="checkbox" id="cfg-replace" />
+                  Substituir corridas existentes antes de importar
+                </label>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-primary" onclick="importExcelBase()">Importar Aba Base Completa</button>
+              </div>
+              <div id="import-result" class="import-result"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: CORRIDA -->
+  <div class="modal-backdrop" id="modal-ride">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="modal-ride-title">Nova Corrida</h3>
+        <button class="btn-close" onclick="closeModal('modal-ride')">&times;</button>
+      </div>
+      <form id="form-ride" onsubmit="saveRide(event)">
+        <input type="hidden" id="ride-id" />
+        <div class="modal-grid">
+          <div class="field">
+            <label>Data da Corrida *</label>
+            <input type="date" id="ride-data" required />
+          </div>
+          <div class="field">
+            <label>Valor (R$) *</label>
+            <input type="number" step="0.01" min="0" id="ride-valor" required />
+          </div>
+          <div class="field">
+            <label>Origem *</label>
+            <input type="text" id="ride-origem" required placeholder="Ex: AVELINO" />
+          </div>
+          <div class="field">
+            <label>Destino *</label>
+            <input type="text" id="ride-destino" required placeholder="Ex: CENTRO" />
+          </div>
+          <div class="field">
+            <label>Cliente (quem solicitou)</label>
+            <input type="text" id="ride-cliente" placeholder="Ex: BANCA DO ZÉ (opcional)" />
+          </div>
+          <div class="field">
+            <label>Destinatário (opcional)</label>
+            <input type="text" id="ride-destinatario" placeholder="Ex: CARLOS (quem recebeu)" />
+          </div>
+          <div class="field">
+            <label>Motoboy</label>
+            <select id="ride-motoboy"></select>
+          </div>
+          <div class="field">
+            <label>Forma de Pagamento *</label>
+            <select id="ride-forma" onchange="onRidePaymentChange()"></select>
+          </div>
+          <div class="field">
+            <label>Forma de Baixa (opcional)</label>
+            <select id="ride-forma-baixa"></select>
+          </div>
+          <div class="field">
+            <label>Status *</label>
+            <select id="ride-status">
+              <option value="Pago">Pago</option>
+              <option value="Pendente">Pendente</option>
+            </select>
+          </div>
+          <div class="field field-full">
+            <label>Observação</label>
+            <input type="text" id="ride-obs" placeholder="Detalhes adicionais..." />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('modal-ride')">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Corrida</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ALTERAR CAMPO EM MASSA -->
+  <div class="modal-backdrop" id="modal-bulk-edit">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3>Alterar Campo em Massa</h3>
+        <button class="btn-close" onclick="closeModal('modal-bulk-edit')">&times;</button>
+      </div>
+      <form onsubmit="submitBulkEdit(event)">
+        <div class="form-stack">
+          <div class="field">
+            <label>Campo a Alterar</label>
+            <select id="bulk-field">
+              <option value="cliente">Cliente (Pagador)</option>
+              <option value="origem">Origem</option>
+              <option value="destinatario">Destinatário</option>
+              <option value="destino">Destino</option>
+              <option value="motoboy">Motoboy</option>
+              <option value="forma_pagamento">Forma de Pagamento</option>
+              <option value="forma_baixa">Forma de Baixa</option>
+              <option value="status">Status (Pago / Pendente)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Novo Valor</label>
+            <input type="text" id="bulk-value" required placeholder="Digite o novo valor..." />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('modal-bulk-edit')">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Aplicar às Selecionadas</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: DETALHES DO ACERTO DO MOTOBOY -->
+  <div class="modal-backdrop" id="modal-acerto-detalhes">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-ac-title">Corridas do Motoboy</h3>
+          <small id="modal-ac-sub" class="text-muted"></small>
+        </div>
+        <button class="btn-close" onclick="closeModal('modal-acerto-detalhes')">&times;</button>
+      </div>
+      <div class="table-wrap" style="max-height: 380px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px;">
+        <table>
+          <thead>
+            <tr>
+              <th><input type="checkbox" id="ac-check-all" onchange="toggleAllAcertoRides(this.checked)" /></th>
+              <th>Data</th>
+              <th>Rota (Origem → Destino)</th>
+              <th>Cliente</th>
+              <th>Valor</th>
+              <th>Pgto / Baixa</th>
+              <th>Impacto</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="acerto-detalhes-tbody"></tbody>
+        </table>
+      </div>
+      <div class="modal-footer" style="justify-content: space-between; align-items: center;">
+        <div style="display:flex; gap:10px; align-items:center;">
+          <label>Data do Pagamento:</label>
+          <input type="date" id="ac-pay-date" />
+          <strong id="ac-selected-total" class="text-warning">Selecionado: R$ 0,00</strong>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('modal-acerto-detalhes')">Fechar</button>
+          <button type="button" class="btn btn-success" onclick="paySelectedAcertoRides()">Pagar Selecionadas</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: DAR BAIXA -->
+  <div class="modal-backdrop" id="modal-baixa">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3>Dar Baixa no Pagamento</h3>
+        <button class="btn-close" onclick="closeModal('modal-baixa')">&times;</button>
+      </div>
+      <form onsubmit="confirmBaixa(event)">
+        <p id="baixa-summary" class="help-text"></p>
+        <div class="form-stack">
+          <div class="field">
+            <label>Forma de Baixa (ex: PIX - MOTOBOY, PIX - POTÊNCIA)</label>
+            <select id="baixa-forma"></select>
+          </div>
+          <div class="field">
+            <label>Data da Baixa</label>
+            <input type="date" id="baixa-data" required />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('modal-baixa')">Cancelar</button>
+          <button type="submit" class="btn btn-success">Confirmar Baixa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: MOTOBOY -->
+  <div class="modal-backdrop" id="modal-motoboy">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 id="modal-mb-title">Cadastrar Motoboy</h3>
+        <button class="btn-close" onclick="closeModal('modal-motoboy')">&times;</button>
+      </div>
+      <form onsubmit="saveMotoboy(event)">
+        <input type="hidden" id="mb-id" />
+        <div class="form-stack">
+          <div class="field">
+            <label>Nome *</label>
+            <input type="text" id="mb-nome" required />
+          </div>
+          <div class="field">
+            <label>Telefone</label>
+            <input type="text" id="mb-telefone" placeholder="(32) 99999-9999" />
+          </div>
+          <div class="field">
+            <label>% Repasse Motoboy</label>
+            <input type="number" step="0.5" min="0" max="100" id="mb-pct" value="75" required />
+          </div>
+          <div class="field">
+            <label>Abate do Fechamento do Motoboy?</label>
+            <select id="fp-abate">
+              <option value="Não">Não (Calcula repasse 75% normal)</option>
+              <option value="Sim">Sim (Abate 25% da empresa — Ex: Pix Motoboy)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Ativo</label>
+            <select id="mb-ativo">
+              <option value="Sim">Sim</option>
+              <option value="Não">Não</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('modal-motoboy')">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: FORMA DE PAGAMENTO -->
+  <div class="modal-backdrop" id="modal-forma">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 id="modal-fp-title">Nova Forma de Pagamento</h3>
+        <button class="btn-close" onclick="closeModal('modal-forma')">&times;</button>
+      </div>
+      <form onsubmit="saveForma(event)">
+        <input type="hidden" id="fp-id" />
+        <div class="form-stack">
+          <div class="field">
+            <label>Nome *</label>
+            <input type="text" id="fp-nome" required placeholder="Ex: PIX, CARTÃO, FIADO" />
+          </div>
+          <div class="field">
+            <label>Gera Pendência Automática?</label>
+            <select id="fp-pendencia">
+              <option value="Não">Não (Já entra como Pago)</option>
+              <option value="Sim">Sim (Entra como Pendente)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Abate do Fechamento do Motoboy?</label>
+            <select id="fp-abate">
+              <option value="Não">Não (Calcula repasse 75% normal)</option>
+              <option value="Sim">Sim (Abate 25% da empresa — Ex: Pix Motoboy)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Ativo</label>
+            <select id="fp-ativo">
+              <option value="Sim">Sim</option>
+              <option value="Não">Não</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('modal-forma')">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
