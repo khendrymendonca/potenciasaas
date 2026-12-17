@@ -26,6 +26,8 @@ def load_settings() -> dict:
     default_cred = BASE_DIR / "credentials.json"
     if not default_cred.exists() and (BUNDLE_DIR / "credentials.json").exists():
         default_cred = BUNDLE_DIR / "credentials.json"
+    elif not default_cred.exists() and (BASE_DIR.parent / "credentials.json").exists():
+        default_cred = BASE_DIR.parent / "credentials.json"
     cred_file_path = os.getenv("GOOGLE_CREDENTIALS_FILE", str(default_cred))
     raw_cred_json = os.getenv("GOOGLE_CREDENTIALS_JSON", "").strip()
     if raw_cred_json and not Path(cred_file_path).exists():

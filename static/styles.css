@@ -500,6 +500,17 @@ tbody tr:hover {
   font-weight: 600;
 }
 
+.badge-toggle {
+  border: none;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.badge-toggle:hover {
+  filter: brightness(0.94);
+  transform: scale(1.04);
+}
+
 .status-pendente {
   background: var(--warning-bg);
   color: var(--warning-text);

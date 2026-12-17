@@ -10,7 +10,6 @@ from pathlib import Path
 from flask import Flask, jsonify, render_template, request
 
 from config import APP_VERSION, BASE_DIR, BUNDLE_DIR, load_settings, save_settings
-from importer import parse_excel_base
 from storage import GoogleSheetsRepository, SQLiteRepository, resolve_debtor_name
 from updater import check_for_update, download_and_apply_update
 
@@ -134,35 +133,6 @@ def api_sheets_sync():
     if mode == "sheets" and hasattr(repo, "invalidate_cache"):
         repo.invalidate_cache()
     return jsonify({"ok": True, "mode": mode})
-
-
-@app.route("/api/import-base", methods=["POST"])
-def api_import_base():
-    data = request.get_json(silent=True) or {}
-    settings = load_settings()
-    excel_path = data.get("excel_path") or settings.get("excel_source_path")
-    replace_existing = bool(data.get("replace_existing", False))
-    limit = data.get("limit")
-    limit = int(limit) if limit else None
-
-    try:
-        parsed = parse_excel_base(excel_path, limit=limit)
-        repo, mode = get_repo()
-        repo.ensure_motoboys_and_methods(parsed["motoboys"], parsed["methods"])
-        count = repo.bulk_insert_rides(parsed["rides"], replace_existing=replace_existing)
-        return jsonify(
-            {
-                "ok": True,
-                "mode": mode,
-                "imported": count,
-                "skipped": parsed["skipped"],
-                "pending_count": parsed["pending_count"],
-                "motoboys_count": len(parsed["motoboys"]),
-                "methods_count": len(parsed["methods"]),
-            }
-        )
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 400
 
 
 @app.route("/api/corridas", methods=["GET"])
@@ -598,4 +568,4 @@ if __name__ == "__main__":
     url = f"http://127.0.0.1:{port}"
     print(f"Potência Express rodando em {url} (feche esta janela para encerrar)")
     threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False)
+    app.run(host="0.0.0.0", port=port, debug=False, use_reloader=False)

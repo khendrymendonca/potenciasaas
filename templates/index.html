@@ -2,7 +2,13 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f5f5f7" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Potência" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png" />
   <title>Potência Express — Gestão de Corridas</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
@@ -487,14 +493,14 @@
         <header class="page-header">
           <div>
             <h2>Ajustes e Configurações</h2>
-            <p class="subtitle">Formas de pagamento, padronização em massa, Google Sheets e importação</p>
+            <p class="subtitle">Formas de pagamento, padronização em massa, Google Sheets e atualizações</p>
           </div>
         </header>
 
         <div class="segmented-control" data-group="config">
           <button class="seg-btn active" data-sub="formas" onclick="switchSubTab('config', 'formas')">Formas de Pagamento</button>
           <button class="seg-btn" data-sub="nomenclatura" onclick="switchSubTab('config', 'nomenclatura')">Ajustes em Massa</button>
-          <button class="seg-btn" data-sub="sheets" onclick="switchSubTab('config', 'sheets')">Google Sheets &amp; Importação</button>
+          <button class="seg-btn" data-sub="sheets" onclick="switchSubTab('config', 'sheets')">Google Sheets &amp; Atualizações</button>
         </div>
 
         <!-- SUB: FORMAS DE PAGAMENTO -->
@@ -600,31 +606,7 @@
             </div>
 
             <div class="card">
-              <h3>2. Importar Aba "Base" do Excel</h3>
-              <p class="help-text">
-                Importa os registros válidos da aba <code>Base</code> (limpa espaços, ignora linhas vazias/1900,
-                mapeia <code>Origem → Cliente</code> e <code>Cliente → Destinatário</code> e marca <code>FIADO</code> como <strong>Pendente</strong>).
-              </p>
-              <div class="form-stack">
-                <div class="field">
-                  <label>Caminho do arquivo Excel (.xlsx)</label>
-                  <input type="text" id="cfg-excel-path" />
-                </div>
-                <div class="field checkbox-field">
-                  <label>
-                    <input type="checkbox" id="cfg-replace" />
-                    Substituir corridas existentes antes de importar
-                  </label>
-                </div>
-                <div class="btn-row">
-                  <button class="btn btn-primary" onclick="importExcelBase()">Importar Aba Base Completa</button>
-                </div>
-                <div id="import-result" class="import-result"></div>
-              </div>
-            </div>
-
-            <div class="card">
-              <h3>3. Atualizações do Sistema (GitHub)</h3>
+              <h3>2. Atualizações do Sistema (GitHub)</h3>
               <p class="help-text">
                 Quando conectado à internet, o sistema verifica automaticamente novas versões publicadas no GitHub Releases.
               </p>
@@ -895,5 +877,10 @@
 
   <div id="toast" class="toast"></div>
   <script src="/static/app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/static/sw.js").catch(() => {});
+    }
+  </script>
 </body>
 </html>

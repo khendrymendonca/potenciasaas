@@ -1,4 +1,5 @@
 import sqlite3
+import threading
 import uuid
 from datetime import date, datetime
 from pathlib import Path
@@ -590,6 +591,8 @@ class GoogleSheetsRepository:
         self.credentials_file = credentials_file
         self.spreadsheet_id = spreadsheet_id
         self._cache: dict[str, list[dict]] = {}
+        self._ws_cache: dict[str, gspread.Worksheet] = {}
+        self._lock = threading.Lock()
         self._client: gspread.Client | None = None
         self._sheet: gspread.Spreadsheet | None = None
 
@@ -600,8 +603,15 @@ class GoogleSheetsRepository:
             self._sheet = self._client.open_by_key(self.spreadsheet_id)
         return self._sheet
 
+    def _ws(self, tab_name: str) -> gspread.Worksheet:
+        if tab_name not in self._ws_cache:
+            self._ws_cache[tab_name] = self._get_spreadsheet().worksheet(tab_name)
+        return self._ws_cache[tab_name]
+
     def invalidate_cache(self) -> None:
-        self._cache.clear()
+        with self._lock:
+            self._cache.clear()
+            self._ws_cache.clear()
 
     def ensure_structure(self) -> dict:
         sh = self._get_spreadsheet()
@@ -641,13 +651,13 @@ class GoogleSheetsRepository:
         return {"title": sh.title, "created_tabs": created}
 
     def _read_tab(self, tab_name: str) -> list[dict]:
-        if tab_name in self._cache:
-            return self._cache[tab_name]
-        sh = self._get_spreadsheet()
-        ws = sh.worksheet(tab_name)
-        records = ws.get_all_records()
-        self._cache[tab_name] = records
-        return records
+        with self._lock:
+            if tab_name in self._cache:
+                return self._cache[tab_name]
+            ws = self._ws(tab_name)
+            records = ws.get_all_records()
+            self._cache[tab_name] = records
+            return records
 
     # --- Formas de Pagamento ---
     def list_payment_methods(self) -> list[dict]:
@@ -665,14 +675,16 @@ class GoogleSheetsRepository:
             "ativo": "Sim" if str(data.get("ativo", "Sim")).lower() in ("sim", "true", "1") else "Não",
             "abate_fechamento": "Sim" if str(data.get("abate_fechamento", "Não")).lower() in ("sim", "true", "1") else "Não",
         }
-        ws = self._get_spreadsheet().worksheet("FormasPagamento")
+        ws = self._ws("FormasPagamento")
         ws.append_row([item[h] for h in FORMAS_PG_HEADERS], value_input_option="USER_ENTERED")
-        self.invalidate_cache()
+        with self._lock:
+            if "FormasPagamento" in self._cache:
+                self._cache["FormasPagamento"].append(dict(item))
         return item
 
     def update_payment_method(self, item_id: str, data: dict) -> dict:
-        ws = self._get_spreadsheet().worksheet("FormasPagamento")
-        rows = ws.get_all_records()
+        rows = self._read_tab("FormasPagamento")
+        ws = self._ws("FormasPagamento")
         for idx, row in enumerate(rows, start=2):
             if str(row.get("id")) == item_id:
                 updated = {
@@ -683,7 +695,8 @@ class GoogleSheetsRepository:
                     "abate_fechamento": "Sim" if str(data.get("abate_fechamento", row.get("abate_fechamento", "Não"))).lower() in ("sim", "true", "1") else "Não",
                 }
                 ws.update(f"A{idx}:E{idx}", [[updated[h] for h in FORMAS_PG_HEADERS]], value_input_option="USER_ENTERED")
-                self.invalidate_cache()
+                with self._lock:
+                    rows[idx - 2] = dict(updated)
                 return updated
         raise KeyError("Forma de pagamento não encontrada.")
 
@@ -706,14 +719,16 @@ class GoogleSheetsRepository:
             "ativo": "Sim" if str(data.get("ativo", "Sim")).lower() in ("sim", "true", "1") else "Não",
             "data_cadastro": data.get("data_cadastro") or date.today().isoformat(),
         }
-        ws = self._get_spreadsheet().worksheet("Motoboys")
+        ws = self._ws("Motoboys")
         ws.append_row([item[h] for h in MOTOBOYS_HEADERS], value_input_option="USER_ENTERED")
-        self.invalidate_cache()
+        with self._lock:
+            if "Motoboys" in self._cache:
+                self._cache["Motoboys"].append(dict(item))
         return item
 
     def update_motoboy(self, item_id: str, data: dict) -> dict:
-        ws = self._get_spreadsheet().worksheet("Motoboys")
-        rows = ws.get_all_records()
+        rows = self._read_tab("Motoboys")
+        ws = self._ws("Motoboys")
         for idx, row in enumerate(rows, start=2):
             if str(row.get("id")) == item_id:
                 updated = {
@@ -725,7 +740,8 @@ class GoogleSheetsRepository:
                     "data_cadastro": str(row.get("data_cadastro") or date.today().isoformat()),
                 }
                 ws.update(f"A{idx}:F{idx}", [[updated[h] for h in MOTOBOYS_HEADERS]], value_input_option="USER_ENTERED")
-                self.invalidate_cache()
+                with self._lock:
+                    rows[idx - 2] = dict(updated)
                 return updated
         raise KeyError("Motoboy não encontrado.")
 
@@ -814,14 +830,16 @@ class GoogleSheetsRepository:
             "forma_baixa": (data.get("forma_baixa") or "").strip().upper(),
             "destinatario": (data.get("destinatario") or "").strip().upper(),
         }
-        ws = self._get_spreadsheet().worksheet("Corridas")
+        ws = self._ws("Corridas")
         ws.append_row([item[h] for h in CORRIDAS_HEADERS], value_input_option="USER_ENTERED")
-        self.invalidate_cache()
+        with self._lock:
+            if "Corridas" in self._cache:
+                self._cache["Corridas"].append(dict(item))
         return item
 
     def update_ride(self, ride_id: str, data: dict) -> dict:
-        ws = self._get_spreadsheet().worksheet("Corridas")
-        rows = ws.get_all_records()
+        rows = self._read_tab("Corridas")
+        ws = self._ws("Corridas")
         for idx, row in enumerate(rows, start=2):
             if str(row.get("id")) == ride_id:
                 valor = _to_float(data.get("valor"), _to_float(row.get("valor"), 0.0))
@@ -856,17 +874,19 @@ class GoogleSheetsRepository:
                     "destinatario": (data.get("destinatario") if data.get("destinatario") is not None else str(row.get("destinatario", ""))).strip().upper(),
                 }
                 ws.update(f"A{idx}:Q{idx}", [[updated[h] for h in CORRIDAS_HEADERS]], value_input_option="USER_ENTERED")
-                self.invalidate_cache()
+                with self._lock:
+                    rows[idx - 2] = dict(updated)
                 return updated
         raise KeyError("Corrida não encontrada.")
 
     def delete_ride(self, ride_id: str) -> None:
-        ws = self._get_spreadsheet().worksheet("Corridas")
-        rows = ws.get_all_records()
+        rows = self._read_tab("Corridas")
+        ws = self._ws("Corridas")
         for idx, row in enumerate(rows, start=2):
             if str(row.get("id")) == ride_id:
                 ws.delete_rows(idx)
-                self.invalidate_cache()
+                with self._lock:
+                    rows.pop(idx - 2)
                 return
         raise KeyError("Corrida não encontrada.")
 
@@ -875,8 +895,8 @@ class GoogleSheetsRepository:
             return 0
         target_set = set(ride_ids)
         dt = data_baixa or date.today().isoformat()
-        ws = self._get_spreadsheet().worksheet("Corridas")
-        rows = ws.get_all_records()
+        rows = self._read_tab("Corridas")
+        ws = self._ws("Corridas")
         batch_updates = []
         count = 0
         for idx, row in enumerate(rows, start=2):
@@ -884,10 +904,12 @@ class GoogleSheetsRepository:
                 fb = forma_pagamento.strip().upper() if forma_pagamento else str(row.get("forma_baixa", ""))
                 batch_updates.append({"range": f"P{idx}", "values": [[fb]]})
                 batch_updates.append({"range": f"K{idx}:L{idx}", "values": [["Pago", dt]]})
+                row["forma_baixa"] = fb
+                row["status"] = "Pago"
+                row["data_baixa"] = dt
                 count += 1
         if batch_updates:
             ws.batch_update(batch_updates, value_input_option="USER_ENTERED")
-            self.invalidate_cache()
         return count
 
     def settle_motoboy_rides(self, ride_ids: list[str], data_repasse: str | None = None, repasse_status: str = "Pago") -> int:
@@ -895,17 +917,18 @@ class GoogleSheetsRepository:
             return 0
         target_set = set(ride_ids)
         dt = (data_repasse or date.today().isoformat()) if repasse_status == "Pago" else ""
-        ws = self._get_spreadsheet().worksheet("Corridas")
-        rows = ws.get_all_records()
+        rows = self._read_tab("Corridas")
+        ws = self._ws("Corridas")
         batch_updates = []
         count = 0
         for idx, row in enumerate(rows, start=2):
             if str(row.get("id")) in target_set:
                 batch_updates.append({"range": f"N{idx}:O{idx}", "values": [[repasse_status, dt]]})
+                row["repasse_status"] = repasse_status
+                row["data_repasse"] = dt
                 count += 1
         if batch_updates:
             ws.batch_update(batch_updates, value_input_option="USER_ENTERED")
-            self.invalidate_cache()
         return count
 
     def bulk_update_rides(self, ride_ids: list[str], updates: dict) -> int:
@@ -922,8 +945,8 @@ class GoogleSheetsRepository:
             "forma_baixa": "P",
             "destinatario": "Q",
         }
-        ws = self._get_spreadsheet().worksheet("Corridas")
-        rows = ws.get_all_records()
+        rows = self._read_tab("Corridas")
+        ws = self._ws("Corridas")
         batch_updates = []
         count = 0
         for idx, row in enumerate(rows, start=2):
@@ -934,27 +957,30 @@ class GoogleSheetsRepository:
                         if k != "status":
                             val = val.upper()
                         batch_updates.append({"range": f"{col_map[k]}{idx}", "values": [[val]]})
+                        row[k] = val
                 if updates.get("status") == "Pago" and not row.get("data_baixa"):
-                    batch_updates.append({"range": f"L{idx}", "values": [[date.today().isoformat()]]})
+                    dt = date.today().isoformat()
+                    batch_updates.append({"range": f"L{idx}", "values": [[dt]]})
+                    row["data_baixa"] = dt
                 elif updates.get("status") == "Pendente":
                     batch_updates.append({"range": f"L{idx}", "values": [[""]]})
+                    row["data_baixa"] = ""
                 count += 1
         if batch_updates:
             ws.batch_update(batch_updates, value_input_option="USER_ENTERED")
-            self.invalidate_cache()
         return count
 
     def bulk_delete_rides(self, ride_ids: list[str]) -> int:
         if not ride_ids:
             return 0
         target_set = set(ride_ids)
-        ws = self._get_spreadsheet().worksheet("Corridas")
-        rows = ws.get_all_records()
+        rows = self._read_tab("Corridas")
+        ws = self._ws("Corridas")
         indices = [idx for idx, row in enumerate(rows, start=2) if str(row.get("id")) in target_set]
         for idx in reversed(indices):
             ws.delete_rows(idx)
-        if indices:
-            self.invalidate_cache()
+            with self._lock:
+                rows.pop(idx - 2)
         return len(indices)
 
     def list_distinct_field_values(self, field: str) -> list[dict]:
@@ -983,17 +1009,17 @@ class GoogleSheetsRepository:
             "forma_baixa": "P",
             "destinatario": "Q",
         }
-        ws = self._get_spreadsheet().worksheet("Corridas")
-        rows = ws.get_all_records()
+        rows = self._read_tab("Corridas")
+        ws = self._ws("Corridas")
         batch_updates = []
         count = 0
         for idx, row in enumerate(rows, start=2):
             if str(row.get(field, "")).strip() in old_set:
                 batch_updates.append({"range": f"{col_map[field]}{idx}", "values": [[clean_new]]})
+                row[field] = clean_new
                 count += 1
         if batch_updates:
             ws.batch_update(batch_updates, value_input_option="USER_ENTERED")
-            self.invalidate_cache()
         return count
 
     def bulk_insert_rides(self, rides: list[dict], replace_existing: bool = False) -> int:
