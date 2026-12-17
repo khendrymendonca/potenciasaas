@@ -32,27 +32,59 @@ async function api(url, options = {}) {
 }
 
 // --- Navigation ---
-document.querySelectorAll(".nav-item").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-    btn.classList.add("active");
-    const tab = btn.dataset.tab;
-    document.getElementById(`tab-${tab}`).classList.add("active");
-    if (tab === "devedores") loadDebtors();
-    if (tab === "motoboys") loadMotoboys();
-    if (tab === "acerto") {
-      if (!document.getElementById("ac-data-inicio").value && !document.getElementById("ac-data-fim").value) {
-        setAcertoPreset("hoje");
-      } else {
-        loadAcerto();
-      }
-    }
-    if (tab === "relatorio") loadRelatorioCliente();
-    if (tab === "nomenclatura") loadNomenclatura();
-    if (tab === "formas") loadFormas();
-    if (tab === "config") loadStatus();
+function goToTab(tab, subTab = null) {
+  document.querySelectorAll(".nav-item").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tab);
   });
+  document.querySelectorAll(".tab-panel").forEach((p) => {
+    p.classList.toggle("active", p.id === `tab-${tab}`);
+  });
+
+  if (tab === "dashboard") loadDashboard();
+  if (tab === "motoboys") loadMotoboys();
+
+  if (tab === "caixa") {
+    const target = subTab || "corridas";
+    switchSubTab("caixa", target);
+  }
+  if (tab === "clientes") {
+    const target = subTab || "devedores";
+    switchSubTab("clientes", target);
+  }
+  if (tab === "config") {
+    const target = subTab || "formas";
+    switchSubTab("config", target);
+  }
+}
+
+function switchSubTab(group, sub) {
+  const ctrl = document.querySelector(`.segmented-control[data-group="${group}"]`);
+  if (ctrl) {
+    ctrl.querySelectorAll(".seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.sub === sub);
+    });
+  }
+  document.querySelectorAll(`#tab-${group} .sub-panel`).forEach((p) => {
+    p.classList.toggle("active", p.id === `sub-${group}-${sub}`);
+  });
+
+  if (group === "caixa" && sub === "corridas") loadRides(currentPage);
+  if (group === "caixa" && sub === "acerto") {
+    if (!document.getElementById("ac-data-inicio").value && !document.getElementById("ac-data-fim").value) {
+      setAcertoPreset("hoje");
+    } else {
+      loadAcerto();
+    }
+  }
+  if (group === "clientes" && sub === "devedores") loadDebtors();
+  if (group === "clientes" && sub === "relatorio") loadRelatorioCliente();
+  if (group === "config" && sub === "formas") loadFormas();
+  if (group === "config" && sub === "nomenclatura") loadNomenclatura();
+  if (group === "config" && sub === "sheets") loadStatus();
+}
+
+document.querySelectorAll(".nav-item").forEach((btn) => {
+  btn.addEventListener("click", () => goToTab(btn.dataset.tab));
 });
 
 function closeModal(id) {
@@ -86,6 +118,10 @@ async function loadStatus() {
   document.getElementById("cfg-cred-status").textContent = st.credentials_exists
     ? "credentials.json encontrado no servidor."
     : "credentials.json ainda não enviado.";
+  if (st.app_version) {
+    const vLbl = document.getElementById("app-version-label");
+    if (vLbl) vLbl.textContent = `v${st.app_version}`;
+  }
 }
 
 async function saveSettings() {
@@ -101,7 +137,54 @@ async function saveSettings() {
     });
     showToast("Configurações salvas!");
     await loadStatus();
-    await refreshAll();
+    await let latestUpdateUrl = "";
+
+async function checkUpdates(silent = true) {
+  const statusEl = document.getElementById("update-status-text");
+  const cfgBtn = document.getElementById("btn-cfg-update");
+  const banner = document.getElementById("update-banner");
+  try {
+    const res = await api("/api/atualizacoes/verificar");
+    if (res.update_available && res.download_url) {
+      latestUpdateUrl = res.download_url;
+      if (banner) {
+        banner.style.display = "block";
+        document.getElementById("update-banner-title").textContent = `Atualização v${res.latest_version} disponível!`;
+        document.getElementById("update-banner-notes").textContent = res.release_notes || "Clique para baixar e reiniciar automaticamente.";
+      }
+      if (cfgBtn) cfgBtn.style.display = "inline-flex";
+      if (statusEl) statusEl.textContent = `Nova versão v${res.latest_version} disponível (atual: v${res.current_version}).`;
+    } else {
+      if (statusEl) {
+        statusEl.textContent = res.offline
+          ? `Sem internet no momento (versão atual: v${res.current_version}).`
+          : `Você já está na versão mais recente (v${res.current_version}).`;
+      }
+      if (!silent) showToast(res.offline ? "Sem conexão com a internet." : "Sistema já está atualizado!");
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+async function applyUpdate() {
+  if (!latestUpdateUrl) return;
+  if (!confirm("O aplicativo vai baixar a nova versão e reiniciar automaticamente. Continuar?")) return;
+  showToast("Baixando atualização... aguarde.");
+  try {
+    await api("/api/atualizacoes/aplicar", {
+      method: "POST",
+      body: JSON.stringify({ download_url: latestUpdateUrl }),
+    });
+    showToast("Atualização baixada! Reiniciando aplicativo...");
+    setTimeout(() => location.reload(), 4500);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+refreshAll();
+checkUpdates(true);
   } catch (e) {
     showToast(e.message, true);
   }
@@ -113,7 +196,54 @@ async function initSheets() {
     const res = await api("/api/sheets/init", { method: "POST" });
     showToast(`Conectado à planilha "${res.info.title}"!`);
     await loadStatus();
-    await refreshAll();
+    await let latestUpdateUrl = "";
+
+async function checkUpdates(silent = true) {
+  const statusEl = document.getElementById("update-status-text");
+  const cfgBtn = document.getElementById("btn-cfg-update");
+  const banner = document.getElementById("update-banner");
+  try {
+    const res = await api("/api/atualizacoes/verificar");
+    if (res.update_available && res.download_url) {
+      latestUpdateUrl = res.download_url;
+      if (banner) {
+        banner.style.display = "block";
+        document.getElementById("update-banner-title").textContent = `Atualização v${res.latest_version} disponível!`;
+        document.getElementById("update-banner-notes").textContent = res.release_notes || "Clique para baixar e reiniciar automaticamente.";
+      }
+      if (cfgBtn) cfgBtn.style.display = "inline-flex";
+      if (statusEl) statusEl.textContent = `Nova versão v${res.latest_version} disponível (atual: v${res.current_version}).`;
+    } else {
+      if (statusEl) {
+        statusEl.textContent = res.offline
+          ? `Sem internet no momento (versão atual: v${res.current_version}).`
+          : `Você já está na versão mais recente (v${res.current_version}).`;
+      }
+      if (!silent) showToast(res.offline ? "Sem conexão com a internet." : "Sistema já está atualizado!");
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+async function applyUpdate() {
+  if (!latestUpdateUrl) return;
+  if (!confirm("O aplicativo vai baixar a nova versão e reiniciar automaticamente. Continuar?")) return;
+  showToast("Baixando atualização... aguarde.");
+  try {
+    await api("/api/atualizacoes/aplicar", {
+      method: "POST",
+      body: JSON.stringify({ download_url: latestUpdateUrl }),
+    });
+    showToast("Atualização baixada! Reiniciando aplicativo...");
+    setTimeout(() => location.reload(), 4500);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+refreshAll();
+checkUpdates(true);
   } catch (e) {
     showToast(e.message, true);
   }
@@ -122,7 +252,54 @@ async function initSheets() {
 async function syncNow() {
   try {
     await api("/api/sheets/sync", { method: "POST" });
-    await refreshAll();
+    await let latestUpdateUrl = "";
+
+async function checkUpdates(silent = true) {
+  const statusEl = document.getElementById("update-status-text");
+  const cfgBtn = document.getElementById("btn-cfg-update");
+  const banner = document.getElementById("update-banner");
+  try {
+    const res = await api("/api/atualizacoes/verificar");
+    if (res.update_available && res.download_url) {
+      latestUpdateUrl = res.download_url;
+      if (banner) {
+        banner.style.display = "block";
+        document.getElementById("update-banner-title").textContent = `Atualização v${res.latest_version} disponível!`;
+        document.getElementById("update-banner-notes").textContent = res.release_notes || "Clique para baixar e reiniciar automaticamente.";
+      }
+      if (cfgBtn) cfgBtn.style.display = "inline-flex";
+      if (statusEl) statusEl.textContent = `Nova versão v${res.latest_version} disponível (atual: v${res.current_version}).`;
+    } else {
+      if (statusEl) {
+        statusEl.textContent = res.offline
+          ? `Sem internet no momento (versão atual: v${res.current_version}).`
+          : `Você já está na versão mais recente (v${res.current_version}).`;
+      }
+      if (!silent) showToast(res.offline ? "Sem conexão com a internet." : "Sistema já está atualizado!");
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+async function applyUpdate() {
+  if (!latestUpdateUrl) return;
+  if (!confirm("O aplicativo vai baixar a nova versão e reiniciar automaticamente. Continuar?")) return;
+  showToast("Baixando atualização... aguarde.");
+  try {
+    await api("/api/atualizacoes/aplicar", {
+      method: "POST",
+      body: JSON.stringify({ download_url: latestUpdateUrl }),
+    });
+    showToast("Atualização baixada! Reiniciando aplicativo...");
+    setTimeout(() => location.reload(), 4500);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+refreshAll();
+checkUpdates(true);
     showToast("Dados sincronizados!");
   } catch (e) {
     showToast(e.message, true);
@@ -142,7 +319,54 @@ async function importExcelBase() {
     });
     box.textContent = `Importação concluída: ${res.imported} corridas importadas (${res.pending_count} pendentes), ${res.motoboys_count} motoboys e ${res.methods_count} formas de pagamento. (${res.skipped} linhas vazias ignoradas)`;
     showToast("Aba Base importada com sucesso!");
-    await refreshAll();
+    await let latestUpdateUrl = "";
+
+async function checkUpdates(silent = true) {
+  const statusEl = document.getElementById("update-status-text");
+  const cfgBtn = document.getElementById("btn-cfg-update");
+  const banner = document.getElementById("update-banner");
+  try {
+    const res = await api("/api/atualizacoes/verificar");
+    if (res.update_available && res.download_url) {
+      latestUpdateUrl = res.download_url;
+      if (banner) {
+        banner.style.display = "block";
+        document.getElementById("update-banner-title").textContent = `Atualização v${res.latest_version} disponível!`;
+        document.getElementById("update-banner-notes").textContent = res.release_notes || "Clique para baixar e reiniciar automaticamente.";
+      }
+      if (cfgBtn) cfgBtn.style.display = "inline-flex";
+      if (statusEl) statusEl.textContent = `Nova versão v${res.latest_version} disponível (atual: v${res.current_version}).`;
+    } else {
+      if (statusEl) {
+        statusEl.textContent = res.offline
+          ? `Sem internet no momento (versão atual: v${res.current_version}).`
+          : `Você já está na versão mais recente (v${res.current_version}).`;
+      }
+      if (!silent) showToast(res.offline ? "Sem conexão com a internet." : "Sistema já está atualizado!");
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+async function applyUpdate() {
+  if (!latestUpdateUrl) return;
+  if (!confirm("O aplicativo vai baixar a nova versão e reiniciar automaticamente. Continuar?")) return;
+  showToast("Baixando atualização... aguarde.");
+  try {
+    await api("/api/atualizacoes/aplicar", {
+      method: "POST",
+      body: JSON.stringify({ download_url: latestUpdateUrl }),
+    });
+    showToast("Atualização baixada! Reiniciando aplicativo...");
+    setTimeout(() => location.reload(), 4500);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+refreshAll();
+checkUpdates(true);
   } catch (e) {
     box.textContent = `Erro: ${e.message}`;
     showToast(e.message, true);
@@ -187,6 +411,16 @@ async function loadRefs() {
       }
     }
   });
+
+  try {
+    const cliRes = await api("/api/nomenclatura?campo=cliente");
+    const dl = document.getElementById("f-clientes-list");
+    if (dl) {
+      dl.innerHTML = cliRes.items.map((i) => `<option value="${i.valor}"></option>`).join("");
+    }
+  } catch {
+    // ignore
+  }
 }
 
 // --- Corridas ---
@@ -199,6 +433,7 @@ async function loadRides(page = 1) {
     data_fim: document.getElementById("f-data-fim").value,
     status: document.getElementById("f-status").value,
     motoboy: document.getElementById("f-motoboy").value,
+    cliente: document.getElementById("f-cliente").value,
     forma_pagamento: document.getElementById("f-forma").value,
     busca: document.getElementById("f-busca").value,
   });
@@ -310,7 +545,54 @@ async function submitBulkEdit(e) {
     closeModal("modal-bulk-edit");
     document.getElementById("bulk-value").value = "";
     showToast(`${res.affected} corrida(s) atualizada(s) em massa!`);
-    await refreshAll();
+    await let latestUpdateUrl = "";
+
+async function checkUpdates(silent = true) {
+  const statusEl = document.getElementById("update-status-text");
+  const cfgBtn = document.getElementById("btn-cfg-update");
+  const banner = document.getElementById("update-banner");
+  try {
+    const res = await api("/api/atualizacoes/verificar");
+    if (res.update_available && res.download_url) {
+      latestUpdateUrl = res.download_url;
+      if (banner) {
+        banner.style.display = "block";
+        document.getElementById("update-banner-title").textContent = `Atualização v${res.latest_version} disponível!`;
+        document.getElementById("update-banner-notes").textContent = res.release_notes || "Clique para baixar e reiniciar automaticamente.";
+      }
+      if (cfgBtn) cfgBtn.style.display = "inline-flex";
+      if (statusEl) statusEl.textContent = `Nova versão v${res.latest_version} disponível (atual: v${res.current_version}).`;
+    } else {
+      if (statusEl) {
+        statusEl.textContent = res.offline
+          ? `Sem internet no momento (versão atual: v${res.current_version}).`
+          : `Você já está na versão mais recente (v${res.current_version}).`;
+      }
+      if (!silent) showToast(res.offline ? "Sem conexão com a internet." : "Sistema já está atualizado!");
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+async function applyUpdate() {
+  if (!latestUpdateUrl) return;
+  if (!confirm("O aplicativo vai baixar a nova versão e reiniciar automaticamente. Continuar?")) return;
+  showToast("Baixando atualização... aguarde.");
+  try {
+    await api("/api/atualizacoes/aplicar", {
+      method: "POST",
+      body: JSON.stringify({ download_url: latestUpdateUrl }),
+    });
+    showToast("Atualização baixada! Reiniciando aplicativo...");
+    setTimeout(() => location.reload(), 4500);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+refreshAll();
+checkUpdates(true);
   } catch (err) {
     showToast(err.message, true);
   }
@@ -326,7 +608,54 @@ async function bulkDeleteRides() {
       body: JSON.stringify({ action: "delete", ride_ids: ids }),
     });
     showToast(`${res.affected} corrida(s) excluída(s)!`);
-    await refreshAll();
+    await let latestUpdateUrl = "";
+
+async function checkUpdates(silent = true) {
+  const statusEl = document.getElementById("update-status-text");
+  const cfgBtn = document.getElementById("btn-cfg-update");
+  const banner = document.getElementById("update-banner");
+  try {
+    const res = await api("/api/atualizacoes/verificar");
+    if (res.update_available && res.download_url) {
+      latestUpdateUrl = res.download_url;
+      if (banner) {
+        banner.style.display = "block";
+        document.getElementById("update-banner-title").textContent = `Atualização v${res.latest_version} disponível!`;
+        document.getElementById("update-banner-notes").textContent = res.release_notes || "Clique para baixar e reiniciar automaticamente.";
+      }
+      if (cfgBtn) cfgBtn.style.display = "inline-flex";
+      if (statusEl) statusEl.textContent = `Nova versão v${res.latest_version} disponível (atual: v${res.current_version}).`;
+    } else {
+      if (statusEl) {
+        statusEl.textContent = res.offline
+          ? `Sem internet no momento (versão atual: v${res.current_version}).`
+          : `Você já está na versão mais recente (v${res.current_version}).`;
+      }
+      if (!silent) showToast(res.offline ? "Sem conexão com a internet." : "Sistema já está atualizado!");
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+async function applyUpdate() {
+  if (!latestUpdateUrl) return;
+  if (!confirm("O aplicativo vai baixar a nova versão e reiniciar automaticamente. Continuar?")) return;
+  showToast("Baixando atualização... aguarde.");
+  try {
+    await api("/api/atualizacoes/aplicar", {
+      method: "POST",
+      body: JSON.stringify({ download_url: latestUpdateUrl }),
+    });
+    showToast("Atualização baixada! Reiniciando aplicativo...");
+    setTimeout(() => location.reload(), 4500);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+refreshAll();
+checkUpdates(true);
   } catch (err) {
     showToast(err.message, true);
   }
@@ -383,7 +712,54 @@ async function renameSelectedNomenclatura() {
     showToast(`${res.updated} corrida(s) padronizada(s) para "${novo.toUpperCase()}"!`);
     document.getElementById("nom-novo").value = "";
     await loadNomenclatura();
-    await refreshAll();
+    await let latestUpdateUrl = "";
+
+async function checkUpdates(silent = true) {
+  const statusEl = document.getElementById("update-status-text");
+  const cfgBtn = document.getElementById("btn-cfg-update");
+  const banner = document.getElementById("update-banner");
+  try {
+    const res = await api("/api/atualizacoes/verificar");
+    if (res.update_available && res.download_url) {
+      latestUpdateUrl = res.download_url;
+      if (banner) {
+        banner.style.display = "block";
+        document.getElementById("update-banner-title").textContent = `Atualização v${res.latest_version} disponível!`;
+        document.getElementById("update-banner-notes").textContent = res.release_notes || "Clique para baixar e reiniciar automaticamente.";
+      }
+      if (cfgBtn) cfgBtn.style.display = "inline-flex";
+      if (statusEl) statusEl.textContent = `Nova versão v${res.latest_version} disponível (atual: v${res.current_version}).`;
+    } else {
+      if (statusEl) {
+        statusEl.textContent = res.offline
+          ? `Sem internet no momento (versão atual: v${res.current_version}).`
+          : `Você já está na versão mais recente (v${res.current_version}).`;
+      }
+      if (!silent) showToast(res.offline ? "Sem conexão com a internet." : "Sistema já está atualizado!");
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+async function applyUpdate() {
+  if (!latestUpdateUrl) return;
+  if (!confirm("O aplicativo vai baixar a nova versão e reiniciar automaticamente. Continuar?")) return;
+  showToast("Baixando atualização... aguarde.");
+  try {
+    await api("/api/atualizacoes/aplicar", {
+      method: "POST",
+      body: JSON.stringify({ download_url: latestUpdateUrl }),
+    });
+    showToast("Atualização baixada! Reiniciando aplicativo...");
+    setTimeout(() => location.reload(), 4500);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+refreshAll();
+checkUpdates(true);
   } catch (err) {
     showToast(err.message, true);
   }
@@ -394,6 +770,7 @@ function clearFilters() {
   document.getElementById("f-data-fim").value = "";
   document.getElementById("f-status").value = "Todos";
   document.getElementById("f-motoboy").value = "";
+  document.getElementById("f-cliente").value = "";
   document.getElementById("f-forma").value = "";
   document.getElementById("f-busca").value = "";
   loadRides(1);
@@ -456,7 +833,54 @@ async function saveRide(e) {
       showToast("Corrida registrada!");
     }
     closeModal("modal-ride");
-    await refreshAll();
+    await let latestUpdateUrl = "";
+
+async function checkUpdates(silent = true) {
+  const statusEl = document.getElementById("update-status-text");
+  const cfgBtn = document.getElementById("btn-cfg-update");
+  const banner = document.getElementById("update-banner");
+  try {
+    const res = await api("/api/atualizacoes/verificar");
+    if (res.update_available && res.download_url) {
+      latestUpdateUrl = res.download_url;
+      if (banner) {
+        banner.style.display = "block";
+        document.getElementById("update-banner-title").textContent = `Atualização v${res.latest_version} disponível!`;
+        document.getElementById("update-banner-notes").textContent = res.release_notes || "Clique para baixar e reiniciar automaticamente.";
+      }
+      if (cfgBtn) cfgBtn.style.display = "inline-flex";
+      if (statusEl) statusEl.textContent = `Nova versão v${res.latest_version} disponível (atual: v${res.current_version}).`;
+    } else {
+      if (statusEl) {
+        statusEl.textContent = res.offline
+          ? `Sem internet no momento (versão atual: v${res.current_version}).`
+          : `Você já está na versão mais recente (v${res.current_version}).`;
+      }
+      if (!silent) showToast(res.offline ? "Sem conexão com a internet." : "Sistema já está atualizado!");
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+async function applyUpdate() {
+  if (!latestUpdateUrl) return;
+  if (!confirm("O aplicativo vai baixar a nova versão e reiniciar automaticamente. Continuar?")) return;
+  showToast("Baixando atualização... aguarde.");
+  try {
+    await api("/api/atualizacoes/aplicar", {
+      method: "POST",
+      body: JSON.stringify({ download_url: latestUpdateUrl }),
+    });
+    showToast("Atualização baixada! Reiniciando aplicativo...");
+    setTimeout(() => location.reload(), 4500);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+refreshAll();
+checkUpdates(true);
   } catch (err) {
     showToast(err.message, true);
   }
@@ -466,7 +890,54 @@ async function deleteRide(id) {
   if (!confirm("Deseja realmente excluir esta corrida?")) return;
   await api(`/api/corridas/${id}`, { method: "DELETE" });
   showToast("Corrida excluída.");
-  await refreshAll();
+  await let latestUpdateUrl = "";
+
+async function checkUpdates(silent = true) {
+  const statusEl = document.getElementById("update-status-text");
+  const cfgBtn = document.getElementById("btn-cfg-update");
+  const banner = document.getElementById("update-banner");
+  try {
+    const res = await api("/api/atualizacoes/verificar");
+    if (res.update_available && res.download_url) {
+      latestUpdateUrl = res.download_url;
+      if (banner) {
+        banner.style.display = "block";
+        document.getElementById("update-banner-title").textContent = `Atualização v${res.latest_version} disponível!`;
+        document.getElementById("update-banner-notes").textContent = res.release_notes || "Clique para baixar e reiniciar automaticamente.";
+      }
+      if (cfgBtn) cfgBtn.style.display = "inline-flex";
+      if (statusEl) statusEl.textContent = `Nova versão v${res.latest_version} disponível (atual: v${res.current_version}).`;
+    } else {
+      if (statusEl) {
+        statusEl.textContent = res.offline
+          ? `Sem internet no momento (versão atual: v${res.current_version}).`
+          : `Você já está na versão mais recente (v${res.current_version}).`;
+      }
+      if (!silent) showToast(res.offline ? "Sem conexão com a internet." : "Sistema já está atualizado!");
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+async function applyUpdate() {
+  if (!latestUpdateUrl) return;
+  if (!confirm("O aplicativo vai baixar a nova versão e reiniciar automaticamente. Continuar?")) return;
+  showToast("Baixando atualização... aguarde.");
+  try {
+    await api("/api/atualizacoes/aplicar", {
+      method: "POST",
+      body: JSON.stringify({ download_url: latestUpdateUrl }),
+    });
+    showToast("Atualização baixada! Reiniciando aplicativo...");
+    setTimeout(() => location.reload(), 4500);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+refreshAll();
+checkUpdates(true);
 }
 
 // --- Baixa ---
@@ -490,7 +961,54 @@ async function confirmBaixa(e) {
     });
     closeModal("modal-baixa");
     showToast(`${res.settled} corrida(s) baixada(s) como Pago!`);
-    await refreshAll();
+    await let latestUpdateUrl = "";
+
+async function checkUpdates(silent = true) {
+  const statusEl = document.getElementById("update-status-text");
+  const cfgBtn = document.getElementById("btn-cfg-update");
+  const banner = document.getElementById("update-banner");
+  try {
+    const res = await api("/api/atualizacoes/verificar");
+    if (res.update_available && res.download_url) {
+      latestUpdateUrl = res.download_url;
+      if (banner) {
+        banner.style.display = "block";
+        document.getElementById("update-banner-title").textContent = `Atualização v${res.latest_version} disponível!`;
+        document.getElementById("update-banner-notes").textContent = res.release_notes || "Clique para baixar e reiniciar automaticamente.";
+      }
+      if (cfgBtn) cfgBtn.style.display = "inline-flex";
+      if (statusEl) statusEl.textContent = `Nova versão v${res.latest_version} disponível (atual: v${res.current_version}).`;
+    } else {
+      if (statusEl) {
+        statusEl.textContent = res.offline
+          ? `Sem internet no momento (versão atual: v${res.current_version}).`
+          : `Você já está na versão mais recente (v${res.current_version}).`;
+      }
+      if (!silent) showToast(res.offline ? "Sem conexão com a internet." : "Sistema já está atualizado!");
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+async function applyUpdate() {
+  if (!latestUpdateUrl) return;
+  if (!confirm("O aplicativo vai baixar a nova versão e reiniciar automaticamente. Continuar?")) return;
+  showToast("Baixando atualização... aguarde.");
+  try {
+    await api("/api/atualizacoes/aplicar", {
+      method: "POST",
+      body: JSON.stringify({ download_url: latestUpdateUrl }),
+    });
+    showToast("Atualização baixada! Reiniciando aplicativo...");
+    setTimeout(() => location.reload(), 4500);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+refreshAll();
+checkUpdates(true);
   } catch (err) {
     showToast(err.message, true);
   }
@@ -536,7 +1054,7 @@ async function loadDebtors() {
 }
 
 function filterByDebtor(name) {
-  document.querySelector('[data-tab="corridas"]').click();
+  goToTab("caixa", "corridas");
   document.getElementById("f-status").value = "Pendente";
   document.getElementById("f-busca").value = name;
   loadRides(1);
@@ -545,7 +1063,7 @@ function filterByDebtor(name) {
 function openRelatorioFor(name) {
   document.getElementById("rel-cliente").value = name;
   document.getElementById("rel-status").value = "Pendente";
-  document.querySelector('[data-tab="relatorio"]').click();
+  goToTab("clientes", "relatorio");
 }
 
 let relatorioData = null;
@@ -741,11 +1259,90 @@ async function saveForma(e) {
   }
 }
 
+let dashPreset = "hoje";
+
+function setDashPreset(preset) {
+  dashPreset = preset;
+  ["hoje", "mes", "tudo"].forEach((p) => {
+    const b = document.getElementById(`dash-btn-${p}`);
+    if (b) b.classList.toggle("active", p === preset);
+  });
+  loadDashboard();
+}
+
+async function loadDashboard() {
+  const today = new Date();
+  const fmt = (d) => d.toISOString().slice(0, 10);
+  let ini = "";
+  let fim = "";
+  if (dashPreset === "hoje") {
+    ini = fmt(today);
+    fim = fmt(today);
+  } else if (dashPreset === "mes") {
+    ini = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-01`;
+    fim = fmt(today);
+  }
+
+  const [ridesRes, debRes, mbRes, acRes] = await Promise.all([
+    api(`/api/corridas?per_page=10&data_inicio=${ini}&data_fim=${fim}`),
+    api("/api/devedores"),
+    api(`/api/motoboys?data_inicio=${ini}&data_fim=${fim}`),
+    api(`/api/motoboys/acerto?data_inicio=${ini}&data_fim=${fim}&repasse_status=Pendente`),
+  ]);
+
+  document.getElementById("dash-bruto").textContent = fmtBRL(ridesRes.summary.total_valor);
+  document.getElementById("dash-corridas").textContent = `${ridesRes.summary.total_corridas} corrida(s)`;
+  document.getElementById("dash-empresa").textContent = fmtBRL(ridesRes.summary.total_empresa);
+  document.getElementById("dash-motoboys").textContent = fmtBRL(ridesRes.summary.total_motoboy);
+  document.getElementById("dash-receber").textContent = fmtBRL(debRes.total_geral);
+  document.getElementById("dash-devedores-qtd").textContent = `${debRes.total_devedores} devedor(es)`;
+  document.getElementById("dash-pagar-moto").textContent = fmtBRL(acRes.summary.total_a_pagar);
+  document.getElementById("dash-moto-pend-qtd").textContent = `${acRes.summary.qtd_motoboys_pendentes} motoboy(s)`;
+
+  const topMb = document.getElementById("dash-top-motoboys");
+  const activeMb = mbRes.items.filter((m) => m.total_corridas > 0).slice(0, 5);
+  topMb.innerHTML = activeMb.length
+    ? activeMb
+        .map(
+          (m) => `
+        <div class="dash-list-item">
+          <div>
+            <strong>${m.nome}</strong>
+            <div class="sub-line text-muted">${m.total_corridas} corrida(s)</div>
+          </div>
+          <div style="text-align:right;">
+            <strong>${fmtBRL(m.valor_motoboy)}</strong>
+            <div class="sub-line text-muted">Bruto: ${fmtBRL(m.valor_bruto)}</div>
+          </div>
+        </div>`
+        )
+        .join("")
+    : '<p class="text-muted" style="font-size:13px;">Nenhuma corrida registrada neste período.</p>';
+
+  const topDeb = document.getElementById("dash-top-devedores");
+  const top5Deb = debRes.items.slice(0, 5);
+  topDeb.innerHTML = top5Deb.length
+    ? top5Deb
+        .map(
+          (d) => `
+        <div class="dash-list-item">
+          <div>
+            <strong>${d.devedor}</strong>
+            <div class="sub-line text-muted">${d.qtd_pendentes} pendente(s) • ${d.dias_atraso}d atraso</div>
+          </div>
+          <strong class="text-warning">${fmtBRL(d.valor_total)}</strong>
+        </div>`
+        )
+        .join("")
+    : '<p class="text-success" style="font-size:13px;">Nenhuma pendência em aberto!</p>';
+}
+
 async function refreshAll() {
   await loadStatus();
   await loadRefs();
   await loadRides(currentPage);
   await loadDebtors();
+  await loadDashboard();
 }
 
 // --- Pagamento Motoboys (Acerto) ---
@@ -918,4 +1515,51 @@ async function payAllMotoboy(idx) {
   }
 }
 
+let latestUpdateUrl = "";
+
+async function checkUpdates(silent = true) {
+  const statusEl = document.getElementById("update-status-text");
+  const cfgBtn = document.getElementById("btn-cfg-update");
+  const banner = document.getElementById("update-banner");
+  try {
+    const res = await api("/api/atualizacoes/verificar");
+    if (res.update_available && res.download_url) {
+      latestUpdateUrl = res.download_url;
+      if (banner) {
+        banner.style.display = "block";
+        document.getElementById("update-banner-title").textContent = `Atualização v${res.latest_version} disponível!`;
+        document.getElementById("update-banner-notes").textContent = res.release_notes || "Clique para baixar e reiniciar automaticamente.";
+      }
+      if (cfgBtn) cfgBtn.style.display = "inline-flex";
+      if (statusEl) statusEl.textContent = `Nova versão v${res.latest_version} disponível (atual: v${res.current_version}).`;
+    } else {
+      if (statusEl) {
+        statusEl.textContent = res.offline
+          ? `Sem internet no momento (versão atual: v${res.current_version}).`
+          : `Você já está na versão mais recente (v${res.current_version}).`;
+      }
+      if (!silent) showToast(res.offline ? "Sem conexão com a internet." : "Sistema já está atualizado!");
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+async function applyUpdate() {
+  if (!latestUpdateUrl) return;
+  if (!confirm("O aplicativo vai baixar a nova versão e reiniciar automaticamente. Continuar?")) return;
+  showToast("Baixando atualização... aguarde.");
+  try {
+    await api("/api/atualizacoes/aplicar", {
+      method: "POST",
+      body: JSON.stringify({ download_url: latestUpdateUrl }),
+    });
+    showToast("Atualização baixada! Reiniciando aplicativo...");
+    setTimeout(() => location.reload(), 4500);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
 refreshAll();
+checkUpdates(true);

@@ -1,16 +1,24 @@
 import json
 import os
+import socket
+import threading
+import webbrowser
 from collections import defaultdict
 from datetime import date, datetime
 from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request
 
-from config import BASE_DIR, load_settings, save_settings
+from config import APP_VERSION, BASE_DIR, BUNDLE_DIR, load_settings, save_settings
 from importer import parse_excel_base
 from storage import GoogleSheetsRepository, SQLiteRepository, resolve_debtor_name
+from updater import check_for_update, download_and_apply_update
 
-app = Flask(__name__)
+app = Flask(
+    __name__,
+    template_folder=str(BUNDLE_DIR / "templates"),
+    static_folder=str(BUNDLE_DIR / "static"),
+)
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 
 _sqlite_repo = SQLiteRepository()
@@ -46,6 +54,7 @@ def api_status():
     repo, active_mode = get_repo()
     return jsonify(
         {
+            "app_version": APP_VERSION,
             "storage_mode": active_mode,
             "configured_mode": settings.get("storage_mode", "local"),
             "spreadsheet_id": settings.get("spreadsheet_id", ""),
@@ -54,6 +63,21 @@ def api_status():
             "excel_exists": Path(settings.get("excel_source_path", "")).exists(),
         }
     )
+
+
+@app.route("/api/atualizacoes/verificar", methods=["GET"])
+def api_check_updates():
+    return jsonify(check_for_update())
+
+
+@app.route("/api/atualizacoes/aplicar", methods=["POST"])
+def api_apply_update():
+    data = request.get_json(force=True) or {}
+    try:
+        res = download_and_apply_update(data.get("download_url", ""))
+        return jsonify(res)
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -149,6 +173,7 @@ def api_list_corridas():
         "data_fim": request.args.get("data_fim", "").strip(),
         "status": request.args.get("status", "Todos").strip(),
         "motoboy": request.args.get("motoboy", "").strip(),
+        "cliente": request.args.get("cliente", "").strip(),
         "forma_pagamento": request.args.get("forma_pagamento", "").strip(),
         "busca": request.args.get("busca", "").strip(),
     }
@@ -559,6 +584,18 @@ def api_update_forma(item_id: str):
         return jsonify({"error": str(exc)}), 404
 
 
+def find_free_port(preferred: int = 5050) -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        if s.connect_ex(("127.0.0.1", preferred)) != 0:
+            return preferred
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 if __name__ == "__main__":
-    port = int(os.getenv("PORT", "5050"))
-    app.run(host="127.0.0.1", port=port, debug=False)
+    port = int(os.getenv("PORT", str(find_free_port(5050))))
+    url = f"http://127.0.0.1:{port}"
+    print(f"Potência Express rodando em {url} (feche esta janela para encerrar)")
+    threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False)

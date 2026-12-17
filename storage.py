@@ -315,6 +315,10 @@ class SQLiteRepository:
         if filters.get("motoboy"):
             clauses.append("UPPER(motoboy) = UPPER(?)")
             params.append(filters["motoboy"].strip())
+        if filters.get("cliente"):
+            qc = f"%{filters['cliente'].strip()}%"
+            clauses.append("(UPPER(cliente) LIKE UPPER(?) OR UPPER(origem) LIKE UPPER(?))")
+            params.extend([qc, qc])
         if filters.get("forma_pagamento"):
             clauses.append("UPPER(forma_pagamento) = UPPER(?)")
             params.append(filters["forma_pagamento"].strip())
@@ -767,6 +771,10 @@ class GoogleSheetsRepository:
                 continue
             if filters.get("motoboy") and item["motoboy"].upper() != filters["motoboy"].strip().upper():
                 continue
+            if filters.get("cliente"):
+                qc = filters["cliente"].strip().lower()
+                if qc not in item["cliente"].lower() and qc not in item["origem"].lower():
+                    continue
             if filters.get("forma_pagamento") and item["forma_pagamento"].upper() != filters["forma_pagamento"].strip().upper():
                 continue
             if busca:
